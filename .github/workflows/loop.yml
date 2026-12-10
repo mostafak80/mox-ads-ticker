@@ -1,6 +1,6 @@
 # Public pacing loop: no cron (it does not fire for this account). Each run waits on the `every2h`
-# environment timer (120 min) BEFORE the job starts, queues the next run, then asks one private
-# workflow to run. Holds no data; secrets live only in the `every2h` environment (main only).
+# environment timer (120 min) BEFORE the job starts, queues the next run, then asks the private
+# workflow to run (it decides itself what is due). Holds no data; secrets live only in the `every2h` environment (main only).
 # Logs print only ok/failed. Fork PRs cannot trigger it (workflow_dispatch only).
 # Test mode: dispatch with left=N -> N more self-dispatches, then stop; the private trigger is skipped.
 name: loop
@@ -35,8 +35,4 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
           TARGET: ${{ secrets.TARGET_REPO }}
-        run: |
-          h=$(TZ=Africa/Cairo date +%-H); dow=$(TZ=Africa/Cairo date +%u); job=check
-          if [ "$h" -ge 9 ] && [ "$h" -lt 13 ]; then job=daily; fi
-          if [ "$dow" = 6 ] && [ "$h" -ge 7 ] && [ "$h" -lt 10 ]; then job=weekly; fi
-          gh workflow run ads-monitor.yml -R "$TARGET" -f job="$job" >/dev/null 2>&1 && echo "ok" || echo "trigger failed"
+        run: gh workflow run ads-monitor.yml -R "$TARGET" -f job=auto >/dev/null 2>&1 && echo "ok" || echo "trigger failed"
