@@ -1,0 +1,28 @@
+# Public, secret-free test: a self-re-dispatching loop paced by an environment wait timer (no cron).
+name: loop
+on:
+  workflow_dispatch:
+    inputs:
+      left:
+        description: "iterations left"
+        default: "1"
+permissions:
+  actions: write
+concurrency:
+  group: loop
+  cancel-in-progress: false
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    environment: delay
+    timeout-minutes: 2
+    steps:
+      - run: echo "loop tick $(date -u +%FT%TZ)"
+      - name: Re-dispatch self
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LEFT: ${{ inputs.left }}
+        run: |
+          case "$LEFT" in ''|*[!0-9]*) exit 0;; esac
+          [ "$LEFT" -gt 0 ] && gh workflow run loop.yml -f left=$((LEFT-1)) || true
