@@ -1,9 +1,15 @@
-# Public pacing loop: no cron (unreliable here). Each run waits on the `every2h` environment timer,
-# queues the next run, then asks a private workflow to run. Holds no data; secrets live only in the
-# `every2h` environment (main branch only). Logs print nothing private. Fork PRs cannot trigger it.
+# Public pacing loop: no cron (it does not fire for this account). Each run waits on the `every2h`
+# environment timer (120 min) BEFORE the job starts, queues the next run, then asks one private
+# workflow to run. Holds no data; secrets live only in the `every2h` environment (main only).
+# Logs print only ok/failed. Fork PRs cannot trigger it (workflow_dispatch only).
+# Test mode: dispatch with left=N -> N more self-dispatches, then stop; the private trigger is skipped.
 name: loop
 on:
   workflow_dispatch:
+    inputs:
+      left:
+        description: "TEST ONLY: remaining self-dispatches (empty = run forever)"
+        default: ""
 permissions:
   actions: write
 concurrency:
@@ -13,21 +19,24 @@ jobs:
   tick:
     runs-on: ubuntu-latest
     environment: every2h
-    timeout-minutes: 3
+    timeout-minutes: 3        # counts only after the environment timer has released the job
     steps:
       - name: Queue next tick first
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh workflow run loop.yml >/dev/null 2>&1 || echo "requeue failed"
+          LEFT: ${{ inputs.left }}
+        run: |
+          if [ -z "$LEFT" ]; then gh workflow run loop.yml >/dev/null 2>&1 && echo "next queued" || echo "requeue failed"; exit 0; fi
+          case "$LEFT" in *[!0-9]*) echo "bad test input"; exit 1;; esac
+          if [ "$LEFT" -gt 0 ]; then gh workflow run loop.yml -f left=$((LEFT-1)) >/dev/null 2>&1 && echo "test: next queued (left=$((LEFT-1)))" || echo "requeue failed"; else echo "test: finished"; fi
       - name: Trigger private run
+        if: inputs.left == ''
         env:
           GH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
           TARGET: ${{ secrets.TARGET_REPO }}
         run: |
-          h=$(TZ=Africa/Cairo date +%-H); dow=$(TZ=Africa/Cairo date +%u); jobs=check
-          [ "$h" -ge 9 ] && [ "$h" -lt 12 ] && jobs=daily
-          [ "$dow" = 6 ] && [ "$h" -ge 8 ] && [ "$h" -lt 11 ] && jobs="$jobs weekly"
-          for j in $jobs; do
-            gh workflow run ads-monitor.yml -R "$TARGET" -f job="$j" >/dev/null 2>&1 && echo "ok" || echo "trigger failed"
-          done
+          h=$(TZ=Africa/Cairo date +%-H); dow=$(TZ=Africa/Cairo date +%u); job=check
+          if [ "$h" -ge 9 ] && [ "$h" -lt 13 ]; then job=daily; fi
+          if [ "$dow" = 6 ] && [ "$h" -ge 7 ] && [ "$h" -lt 10 ]; then job=weekly; fi
+          gh workflow run ads-monitor.yml -R "$TARGET" -f job="$job" >/dev/null 2>&1 && echo "ok" || echo "trigger failed"
