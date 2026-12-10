@@ -1,0 +1,12 @@
+# Public, secret-free scheduler test. Contains no data, IDs or credentials.
+name: tick
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+permissions: {}
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - run: echo "tick $(date -u +%FT%TZ)"
