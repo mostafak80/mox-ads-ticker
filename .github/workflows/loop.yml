@@ -35,4 +35,12 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.DISPATCH_TOKEN }}
           TARGET: ${{ secrets.TARGET_REPO }}
-        run: gh workflow run ads-monitor.yml -R "$TARGET" -f job=auto >/dev/null 2>&1 && echo "ok" || echo "trigger failed"
+        # Direct dispatch API call: needs only Actions write. Logs show the HTTP status code only.
+        run: |
+          [ -n "$GH_TOKEN" ] || { echo "trigger failed: token missing"; exit 0; }
+          [ -n "$TARGET" ] || { echo "trigger failed: target missing"; exit 0; }
+          code=$(curl -s -o /dev/null -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$TARGET/actions/workflows/ads-monitor.yml/dispatches" \
+            -d '{"ref":"main","inputs":{"job":"auto"}}')
+          [ "$code" = "204" ] && echo "ok" || echo "trigger failed (HTTP $code)"
